@@ -1,5 +1,36 @@
 const key = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.!]+$/u, '')
 
+export const questionKinds = Object.freeze({
+  single_choice: 'Единственный выбор',
+  multiple_choice: 'Множественный выбор',
+  numeric: 'Численный ответ',
+  extended: 'Развёрнутый ответ'
+})
+
+function formatAnswer(kind, answer) {
+  const text = answer.trim().replace(/\s+/g, ' ')
+  switch (kind) {
+    case 'single_choice':
+    case 'multiple_choice':
+    case 'choice': { // Responses from an older local server.
+      const labels = text.split(/[,;\s]+/).map(s => s.replace(/^[\[(]|[\]).]$/g, ''))
+      if (!labels.every(s => /^(\p{L}|\d{1,3})$/u.test(s))) return ''
+      if (kind === 'single_choice' && labels.length !== 1) return ''
+      return [...new Set(labels)].join(', ')
+    }
+    case 'numeric': {
+      // Keep the requested decimal separator, trailing zeroes and exact precision.
+      const value = text.replace(/−/g, '-').replace(/\s*\/\s*/g, '/')
+      return /^[+-]?(?:(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][+-]?\d+)?|\d+\/[1-9]\d*)$/.test(value) ? value : ''
+    }
+    case 'open':
+    case 'extended':
+      return text
+    default:
+      return ''
+  }
+}
+
 export class Answers {
   numbered = new Map()
   unnamed = new Map()
@@ -8,12 +39,7 @@ export class Answers {
     for (const { number, question, kind, answer } of items) {
       if (typeof question !== 'string' || typeof answer !== 'string') continue
       const id = key(question)
-      let text = answer.trim().replace(/\s+/g, ' ')
-      if (kind === 'choice') {
-        const labels = text.replace(/[().\[\]]/g, '').split(/[,;\s]+/)
-        if (!labels.every(s => /^(\p{L}|\d{1,3})$/u.test(s))) continue
-        text = labels.join(', ')
-      }
+      const text = formatAnswer(kind, answer)
       if (!id || !text) continue
       if (Number.isSafeInteger(number) && number > 0) {
         if (this.numbered.has(number)) continue

@@ -204,6 +204,7 @@ dialog p { font-size:14px; color:var(--gray); margin-bottom:0 }
 .exchange-body summary { padding:8px 0; font-weight:500; font-size:13px }
 .exchange img { display:block; width:100%; margin-bottom:8px; border-radius:6px }
 .exchange h4 { margin:6px 0; font-size:13px }
+.question-types { white-space:pre-line; color:#535e73; font-size:13px; margin-bottom:8px }
 .exchange pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; margin:0 0 10px; border-radius:8px; background:#f4f6fb; font:12px/1.6 ui-monospace,Menlo,Consolas,monospace }
 .exchange .response { margin:0; background:#171e37; color:#e4e9ff }
 @media (max-width:900px) {
@@ -249,4 +250,27 @@ dialog p { font-size:14px; color:var(--gray); margin-bottom:0 }
   .viewer-bar { flex-wrap:wrap; gap:6px; padding:8px 12px }
   .zoom { order:1; margin:0; flex-basis:100%; justify-content:center }
   #closeViewer { margin-left:auto }
+}
+
+/* Pair the browser remote with this tab. */
+nav .phone-link { color:#43536c; font-size:14px; padding:8px 13px; border-radius:9px; margin-right:24px; background:#f2f4fb }
+nav .phone-link:hover { background:#e9edff }
+.phone-link { position:relative }
+.phone-link.enabled:after { content:''; position:absolute; width:8px; height:8px; top:-2px; right:-2px; background:#ee9839; border-radius:50%; border:2px solid white }
+.phone-link.paired:after { background:#18af7e }
+#remote p { margin:10px 0; font-size:15px; color:#4f5c73 }
+#remote button:not(form button) { padding:11px 15px; border-radius:10px; font-size:15px; font-weight:550; background:#f1f3fc; color:#3443bb }
+#remote #remoteError, #remote #disablePhone { color:#b63829 }
+#remote #disablePhone { margin-top:16px; background:#fff1f0; width:100% }
+#remote #enablePhone, #remote #allowPhone { background:var(--blue); color:white; width:100% }
+#enablePhone { margin-top:20px }
+#network { border:1px solid var(--line); padding:7px; width:100%; margin-top:6px; border-radius:8px }
+#phoneAddress, #pairCode { display:block; font-size:21px; letter-spacing:-.3px; padding:12px; border-radius:10px; background:#f0f3ff; color:#3244ce; text-align:center; user-select:all; overflow-wrap:anywhere }
+#pairCode { font-size:28px; letter-spacing:.25em; font-weight:650; color:#172038; background:#f5f6fb; font-variant-numeric:tabular-nums }
+.pair-actions { display:flex; gap:10px }
+.pair-actions button { flex:1 }
+@media (max-width:760px) {
+  nav .phone-link { margin-right:12px; padding:7px }
+  nav .phone-link span { display:none }
+  #bar .phone-link { padding:7px }
 }

@@ -44,6 +44,8 @@ try {
   await page.waitForFunction(() => document.querySelector('.attachment img').naturalWidth === 1240)
   await page.click('#recognize')
   assert.match(await page.textContent('#feedback'), /уже распознаётся/)
+  await page.reload()
+  await page.waitForSelector('#recognize:enabled')
   await page.click('#details')
   assert.equal(await page.textContent('#sent'),'1')
   await page.waitForSelector('#answers li:nth-child(2)',{timeout:100000})

@@ -1,3 +1,5 @@
+import { questionKinds } from './session.js'
+
 const entries = document.getElementById('debugEntries')
 const count = document.getElementById('debugCount')
 
@@ -6,12 +8,12 @@ export function clearDebug() {
   count.textContent = '0'
 }
 
-export function startExchange(number, frame, known, detail) {
+export function startExchange(number, frame, known, detail, time = Date.now()) {
   const row = document.getElementById('debugEntry').content.firstElementChild.cloneNode(true)
   const find = selector => row.querySelector(selector)
   find('b').textContent = '№ ' + number
   find('span').textContent = frame.manual ? 'Вручную' : 'Авто'
-  find('time').textContent = new Date().toLocaleTimeString('ru-RU')
+  find('time').textContent = new Date(time).toLocaleTimeString('ru-RU')
   const status = find('.exchange-status')
   const response = find('.response')
   const request = find('.request pre')
@@ -42,6 +44,13 @@ export function startExchange(number, frame, known, detail) {
         find('.schema pre').textContent = JSON.stringify(data.trace.schema, null, 2)
       }
       const raw = data.output ?? data.trace?.output
+      if (Array.isArray(data.items) && data.items.length) {
+        const types = find('.question-types')
+        types.hidden = false
+        types.textContent = data.items.map(({number,kind}) =>
+          (number == null ? 'Без номера' : '№ ' + number) + ' · ' + (questionKinds[kind] ?? kind)
+        ).join('\n')
+      }
       if (raw != null || Array.isArray(data.items)) {
         response.textContent = raw ?? JSON.stringify({items:data.items}, null, 2)
         received = true

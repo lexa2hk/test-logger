@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Пульт · Test Logger</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/phone.css">
+  <script type="module" src="/phone.js"></script>
+</head>
+<body>
+  <header>
+    <img src="/mark.svg" width="32" height="32" alt="">
+    <strong>Test Logger</strong>
+    <button id="leave" hidden>Отключиться</button>
+  </header>
+  <main>
+    <section id="pair">
+      <svg viewBox="0 0 168 116" width="168" height="116" aria-hidden="true">
+        <rect x="14" y="12" width="120" height="78" rx="9" fill="#e8ecff" stroke="#4355ed" stroke-width="3"/>
+        <path d="M75 91v13m-26 0h52M15 75h110" stroke="#4355ed" stroke-width="3" stroke-linecap="round"/>
+        <rect x="110" y="31" width="46" height="79" rx="10" fill="white" stroke="#4355ed" stroke-width="3"/>
+        <path d="M127 102h12" stroke="#4355ed" stroke-width="3" stroke-linecap="round"/>
+        <path d="M47 40q20-18 40 0M54 48q13-12 26 0m-18 8q5-5 10 0" fill="none" stroke="#4355ed" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="133" cy="69" r="13" fill="#4355ed"/><path d="m127 69 4 4 8-8" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h1 id="pairTitle">Пульт для теста</h1>
+      <p id="pairText">Управляйте тестом и следите за ответами. Камера работает на компьютере.</p>
+      <output id="code" hidden></output>
+      <button id="join" class="primary">Подключиться</button>
+    </section>
+    <section id="control" hidden>
+      <div id="state"><span id="mode"></span><span id="interval"></span></div>
+      <p id="status" role="status"></p>
+      <h1 id="listTitle">Ответы <span id="count"></span></h1>
+      <p id="empty">Здесь появятся ответы после распознавания.</p>
+      <ol id="rows"></ol>
+      <footer>
+        <button id="start" class="primary" hidden>Начать тест</button>
+        <button id="recognize" class="primary" hidden>Распознать</button>
+        <button id="stop" hidden>Завершить</button>
+        <button id="back" class="primary" hidden>Новый тест</button>
+      </footer>
+    </section>
+    <p id="error" role="alert" hidden></p>
+  </main>
+</body>
+</html>

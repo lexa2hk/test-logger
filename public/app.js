@@ -1,5 +1,7 @@
 import { Answers, FrameQueue } from './session.js'
 import { clearDebug, startExchange, readFrameResponse } from './debug.js'
+import { checkpoint, restore, keepSession, endSession, forgetSession } from './recovery.js'
+import { setupController } from './controller.js'
 
 const $ = id => document.getElementById(id)
 const video = $('video')
@@ -8,6 +10,10 @@ const source = $('source')
 const interval = $('interval')
 const media = navigator.mediaDevices
 let stream, session, ready, switching = 0
+let revision = 0, rows = [], restartCamera = ''
+// Chrome may reject the streaming fetch before pagehide during a reload.
+let leaving = false
+window.addEventListener('beforeunload', () => { leaving = true })
 
 function drawWave() {
   const ctx = $('wave').getContext('2d')
@@ -83,6 +89,7 @@ function showLivePreview() {
 }
 
 function release() {
+  revision++
   switching++
   if ($('viewer').open) $('viewer').close()
   $('expandSetup').hidden = true
@@ -135,6 +142,10 @@ source.onchange = async () => {
   notice()
   if (!id) return
   if (id === 'ask') return devices(true)
+  return openCamera(id)
+}
+
+async function openCamera(id, owner = session) {
   source.value = id
   const version = switching
   try {
@@ -142,7 +153,7 @@ source.onchange = async () => {
       deviceId: { exact:id }, width:{ ideal:3840 }, height:{ ideal:2160 },
       resizeMode:{ ideal:'none' }
     } })
-    if (version !== switching || session) return next.getTracks().forEach(t => t.stop())
+    if (version !== switching || session !== owner) return next.getTracks().forEach(t => t.stop())
     stream = next
     next.getVideoTracks()[0].onended = () => {
       if (stream !== next) return
@@ -156,7 +167,15 @@ source.onchange = async () => {
     $('placeholder').hidden = true
     $('resolution').textContent = video.videoWidth + ' × ' + video.videoHeight
   } catch (e) {
-    if (version === switching) { release(); deviceError(e) }
+    if (version === switching) {
+      release()
+      if (owner) {
+        owner.noVideo = true
+        $('reconnect').hidden = false
+        $('reconnect').disabled = false
+        activity(owner)
+      } else deviceError(e)
+    }
   }
 }
 $('disconnect').onclick = () => { release(); notice() }
@@ -255,7 +274,11 @@ function fit() {
 window.addEventListener('resize', fit)
 
 function render(s) {
-  const rows = s.answers.rows()
+  rows = s.answers.rows()
+  renderRows()
+}
+
+function renderRows() {
   $('answers').replaceChildren(...rows.map(([number, text]) => {
     const li = document.createElement('li')
     const n = document.createElement('span')
@@ -297,7 +320,7 @@ $('session').addEventListener('pointerdown', e => {
   else if (!e.target.closest('#report, #details')) report(false)
 })
 document.addEventListener('keydown', e => {
-  if (!session || viewer.open || e.key !== 'Escape') return
+  if (!session || viewer.open || $('remote').open || e.key !== 'Escape') return
   if (!$('report').hidden) report(false)
   else finish()
 })
@@ -310,30 +333,40 @@ function feedback(s, text) {
 }
 
 function duration(start) {
-  return ((performance.now() - start) / 1000).toFixed(1).replace('.', ',') + ' с'
+  return ((Date.now() - start) / 1000).toFixed(1).replace('.', ',') + ' с'
 }
 
 function logRequest(s, text, failed = false) {
-  s.exchange?.finish(text, duration(s.started), failed)
+  const elapsed = duration(s.started)
+  const entry = {time:new Date().toLocaleTimeString('ru-RU'),manual:s.queue.active.manual,text,elapsed,failed}
+  s.exchange?.finish(text, elapsed, failed)
   s.exchange = null
+  s.history.push(entry)
+  if (s.history.length > 6) s.history.shift()
+  showHistory(entry)
+  return {...entry,time:s.started,number:s.sent,frame:s.queue.active.id,events:s.events,known:s.answersBefore}
+}
+
+function showHistory(entry) {
   const li = document.createElement('li')
   const time = document.createElement('time')
   const label = document.createElement('span')
   const elapsed = document.createElement('small')
-  time.textContent = new Date().toLocaleTimeString('ru-RU')
-  label.textContent = (s.queue.active.manual ? 'Вручную' : 'Авто') + ' · ' + text
-  elapsed.textContent = duration(s.started)
-  if (failed) li.className = 'error'
+  time.textContent = entry.time
+  label.textContent = (entry.manual ? 'Вручную' : 'Авто') + ' · ' + entry.text
+  elapsed.textContent = entry.elapsed
+  if (entry.failed) li.className = 'error'
   li.append(time, label, elapsed)
   $('history').prepend(li)
   if ($('history').childElementCount > 6) $('history').lastElementChild.remove()
 }
 
 function activity(s) {
-  const now = performance.now()
+  const now = Date.now()
   const count = s.queue.pending.length
   const wait = deadline => Math.max(0, Math.ceil((deadline - now) / 1000)) + ' с'
-  const warning = s.noVideo ? 'Нет видеосигнала' : s.full ? 'Очередь заполнена' : ''
+  const warning = s.connecting ? 'Подключаем камеру…' : s.noVideo ? 'Нет видеосигнала' : s.full ? 'Очередь заполнена' :
+    s.storageFull ? 'Мало места для восстановления после F5' : ''
   const retry = s.retry ? 'Повтор через ' + wait(s.retryAt) : ''
   const active = s.queue.active
   let phase = s.result || 'Ждём новый кадр'
@@ -368,8 +401,11 @@ const sample = small.getContext('2d', { willReadFrequently:true })
 
 function capture(s, manual = false) {
   if (session !== s) return
-  s.noVideo = video.readyState < 2 || !video.videoWidth || stream.getVideoTracks()[0].muted
-  if (s.noVideo) return activity(s)
+  s.noVideo = !stream || video.readyState < 2 || !video.videoWidth || stream.getVideoTracks()[0].muted
+  if (s.noVideo) {
+    checkpoint(s)
+    return activity(s)
+  }
   // Sample the same frozen pixels that will be encoded. Video can change
   // its scaling path after the first frame when the preview is hidden.
   const scale = Math.min(1, 2560 / video.videoWidth, 1440 / video.videoHeight)
@@ -400,63 +436,101 @@ function capture(s, manual = false) {
       feedback(s, s.queue.active ? 'Кадр будет следующим' : 'Кадр снят вручную')
     }
   }
+  if (state === 'queued' || state === 'prioritized') {
+    const item = manual ? s.queue.pending[0] : s.queue.pending.at(-1)
+    item.id = signature.id = crypto.randomUUID()
+    checkpoint(s,item)
+  } else checkpoint(s)
   if (!s.retry && !s.queue.active && s.queue.pending.length) processNext(s)
   else activity(s)
 }
 
-async function processNext(s) {
+function scheduleRetry(s) {
+  s.retry = setTimeout(() => { s.retry = null; processNext(s) }, Math.max(0,s.retryAt - Date.now()))
+}
+
+async function processNext(s, resume = false) {
   if (session !== s) return
-  const next = s.queue.take()
+  const next = resume ? s.queue.active : s.queue.take()
   if (!next) return activity(s)
-  s.started = performance.now()
-  s.sent++
+  if (!resume) {
+    s.started = Date.now()
+    s.sent++
+  }
   s.full = false
   s.stage = 'sending'
+  checkpoint(s)
   activity(s)
   try {
     const known = s.answers.known()
-    if (s.debug) s.exchange = startExchange(s.sent, next, known, s.detail)
-    const r = await fetch('/frame', {
+    if (s.debug) {
+      s.events = []
+      s.answersBefore = known
+      s.exchange = startExchange(s.sent, next, known, s.detail, s.started)
+    }
+    // Ensure an interrupted request can always be resumed from its saved frame.
+    if (next.saved && !await next.saved) {
+      if (session !== s) return
+      if (!await checkpoint(s,next)) throw new Error('Не удалось сохранить кадр на локальном сервере')
+    }
+    if (session !== s) return
+    const send = path => fetch(path, {
       method:'POST', headers:{'Content-Type':'application/json', Accept:'application/x-ndjson'},
-      signal:s.controller.signal, body: JSON.stringify({jpeg:next.jpeg, known, detail:s.detail, debug:s.debug})
+      signal:s.controller.signal, body: JSON.stringify({id:s.id, number:s.sent, frameId:next.id,
+        known, detail:s.detail, debug:s.debug})
     })
+    // Reload between the upload and /frame: no job yet, so start it once.
+    let r = resume ? await send('/resume') : null
+    if (!r || r.status === 404) r = await send('/frame')
+    if (r.status === 409 && session === s) {
+      const uploaded = await checkpoint(s,next)
+      if (uploaded && session === s) r = await send('/frame')
+    }
     if (session !== s) return
     const data = await readFrameResponse(r, event => {
       if (session !== s) return
       s.stage = 'started'
+      s.events?.push(event)
       s.exchange?.update(event)
       activity(s)
     })
     if (session !== s) return
+    s.events?.push(data)
     s.exchange?.update(data)
     if (!r.ok || data.error || !Array.isArray(data.items)) throw new Error(data.error || 'Ошибка обработки кадра')
     s.answers.add(data.items)
     const added = s.answers.known().length - known.length
     const outcome = added ? 'Новых ответов: ' + added : 'Нет новых ответов'
     s.result = outcome + ' · ' + duration(s.started)
-    logRequest(s, outcome)
+    const log = logRequest(s, outcome)
     s.queue.finish(true)
+    checkpoint(s,null,log)
     render(s)
     processNext(s)
   } catch (err) {
-    if (session !== s) return
+    if (session !== s || leaving) return
     s.error = err instanceof TypeError ? 'Локальный сервер недоступен' : err.message
     s.failed++
-    logRequest(s, s.error, true)
+    const log = logRequest(s, s.error, true)
     s.queue.finish(false)
-    s.retryAt = performance.now() + 10000
-    s.retry = setTimeout(() => { s.retry = null; processNext(s) }, 10000)
+    s.retryAt = Date.now() + 10000
+    scheduleRetry(s)
+    checkpoint(s,null,log)
     activity(s)
   }
 }
 
-function begin(demo) {
+function begin(demo, restored) {
   if (session) return
+  revision++
   if (demo) release()
-  const s = session = { answers:new Answers(), queue:new FrameQueue(), controller:new AbortController(),
+  const s = session = restored || { answers:new Answers(), queue:new FrameQueue(), controller:new AbortController(),
+    id:crypto.randomUUID(), version:0, device:source.value || stream?.getVideoTracks()[0]?.getSettings().deviceId,
+    history:[], logs:[],
     detail:$('settings').elements.detail.value === 'long', demo,
     debug:!demo && $('debugMode').checked,
     sent:0, failed:0, skipped:0, interval: Number(interval.value)*1000 }
+  keepSession(s)
   $('history').replaceChildren()
   $('reportTitle').textContent = demo ? 'Демонстрация' : 'Запросы к Codex'
   $('recognize').hidden = $('details').hidden = $('hide').hidden = false
@@ -465,25 +539,75 @@ function begin(demo) {
   $('session').hidden = $('stop').hidden = false
   $('debugToggle').hidden = !s.debug
   debugPanel(s.debug)
-  if (s.debug) showLivePreview()
+  if (s.debug && stream) showLivePreview()
+  for (const entry of s.history) showHistory(entry)
+  for (const log of s.logs) {
+    const exchange = startExchange(log.number, log.frame, log.known, s.detail, log.time)
+    for (const event of log.events) exchange.update(event)
+    exchange.finish(log.text, log.elapsed, log.failed)
+  }
+  s.logs = []
   render(s)
   toolbar(true)
-  const samples = ['a','b','Авраам Линкольн','c','a, d','Тихий океан','b','12','a','c','Кислород','b']
-  if (s.detail) samples[2] += ' был шестнадцатым президентом США. Он занимал этот пост с 1861 по 1865 год.'
-  let index = 0
+  const samples = [
+    ['single_choice','a'], ['multiple_choice','b, d'],
+    ['extended',s.detail ? 'Авраам Линкольн был шестнадцатым президентом США. Он занимал этот пост с 1861 по 1865 год.' : 'Авраам Линкольн'],
+    ['numeric','−2,50'], ['multiple_choice','a, d'], ['extended','Тихий океан'],
+    ['single_choice','b'], ['numeric','12'], ['single_choice','a'], ['single_choice','c'],
+    ['extended','Кислород'], ['single_choice','b']
+  ]
+  let index = rows.length
   function tick() {
     if (session !== s) return
-    s.nextAt = performance.now() + s.interval
+    s.nextAt = Date.now() + (demo ? 950 : s.interval)
     if (!demo) return capture(s)
-    s.answers.add([{number:index+1, question:'Пример ' + index, kind:'open', answer:samples[index++]}])
+    const [kind, answer] = samples[index++]
+    s.answers.add([{number:index, question:'Пример ' + index, kind, answer}])
     render(s)
     activity(s)
     if (index === samples.length) finish('Демонстрация завершена')
+    else checkpoint(s)
   }
   $('recognize').onclick = demo ? tick : () => capture(s, true)
-  s.timer = setInterval(tick, demo ? 950 : s.interval)
+  function schedule() {
+    if (session !== s) return
+    s.timer = setTimeout(() => { tick(); schedule() }, Math.max(0, s.nextAt - Date.now()))
+  }
   if (!demo) s.clock = setInterval(() => activity(s), 500)
-  tick()
+  if (!restored) {
+    tick()
+    schedule()
+    return
+  }
+  interval.value = s.interval / 1000
+  $('settings').elements.detail.value = s.detail ? 'long' : 'short'
+  $('debugMode').checked = s.debug
+  if (demo) {
+    activity(s)
+    schedule()
+    return
+  }
+  async function reconnect() {
+    s.connecting = true
+    $('recognize').disabled = $('reconnect').disabled = true
+    activity(s)
+    await openCamera(s.device,s)
+    if (session !== s) return
+    s.connecting = false
+    if (!stream) return activity(s)
+    s.noVideo = false
+    $('reconnect').hidden = true
+    $('recognize').disabled = false
+    if (s.debug) showLivePreview()
+    activity(s)
+    schedule()
+  }
+  $('reconnect').onclick = reconnect
+  reconnect()
+  if (s.queue.active) processNext(s,true)
+  else if (s.retryAt) scheduleRetry(s)
+  else processNext(s)
+  feedback(s, s.lost ? 'Часть кадров недоступна. Проверьте очередь.' : 'Тест восстановлен')
 }
 
 $('settings').onsubmit = async e => {
@@ -501,9 +625,13 @@ $('demoBtn').onclick = () => { notice(); begin(true) }
 
 function finish(reason = 'Тест завершён') {
   if (!session) return
-  clearInterval(session.timer)
+  endSession(session,reason)
+  clearTimeout(session.timer)
   clearInterval(session.clock)
   clearTimeout(session.feedbackTimer)
+  $('reconnect').onclick = null
+  $('reconnect').hidden = true
+  $('recognize').disabled = false
   $('recognize').onclick = null
   $('recognize').hidden = $('details').hidden = $('hide').hidden = true
   $('history').replaceChildren()
@@ -522,7 +650,12 @@ function finish(reason = 'Тест завершён') {
   toolbar(true)
 }
 $('stop').onclick = () => finish()
-$('back').onclick = () => {
+async function reset(reuseCamera = false) {
+  forgetSession()
+  revision++
+  rows = []
+  const previous = restartCamera
+  restartCamera = ''
   clearDebug()
   debugPanel(false)
   $('debugMode').checked = false
@@ -530,7 +663,61 @@ $('back').onclick = () => {
   $('answers').replaceChildren()
   $('session').hidden = true
   $('setup').hidden = false
-  devices()
+  notice()
   checkStatus()
+  await devices()
+  if (reuseCamera && previous && !stream && !session && [...source.options].some(o=>o.value===previous)) {
+    source.value = previous
+    await source.onchange()
+  }
 }
-window.addEventListener('pagehide', () => { if (session) finish(); else release() })
+$('back').onclick = () => reset()
+
+function remoteState() {
+  const mode = session ? 'running' : $('setup').hidden ? 'finished' : 'setup'
+  const camera = Boolean(stream && !video.hidden)
+  let status = 'Можно начинать тест'
+  if (session) status = [$('activity').textContent, $('feedback').textContent].filter(Boolean).join(' · ')
+  else if (mode === 'finished') status = $('feedback').textContent
+  else if (!camera) status = 'Выберите камеру на компьютере'
+  else if (!ready) status = $('status').textContent.trim()
+  else if (!interval.validity.valid) status = 'Проверьте интервал захвата на компьютере'
+  return { mode, revision, status, rows, ready:camera && ready && interval.validity.valid,
+    interval:Number(interval.value), demo:Boolean(session?.demo) }
+}
+
+try {
+  const saved = await restore()
+  if (saved?.finished) {
+    rows = saved.rows
+    restartCamera = saved.device
+    $('setup').hidden = $('stop').hidden = $('recognize').hidden = $('hide').hidden = $('details').hidden = true
+    $('session').hidden = $('back').hidden = false
+    $('feedback').textContent = saved.reason
+    renderRows()
+    if (!rows.length) $('message').textContent = 'Нет ответов'
+  } else if (saved) begin(saved.demo,saved)
+} catch {
+  notice('Не удалось восстановить сохранённый тест.')
+}
+
+setupController(remoteState, name => {
+  if (name === 'start' && !session && !$('setup').hidden && remoteState().ready) $('settings').requestSubmit()
+  if (name === 'recognize' && session) $('recognize').click()
+  if (name === 'stop' && session) {
+    restartCamera = source.value || stream?.getVideoTracks()[0]?.getSettings().deviceId
+    finish()
+  }
+  if (name === 'back' && !session && $('setup').hidden) reset(true)
+})
+window.addEventListener('pagehide', () => {
+  // Navigating away releases the hardware. Only an explicit stop cancels Codex.
+  if (session) {
+    clearTimeout(session.timer)
+    clearTimeout(session.retry)
+    clearInterval(session.clock)
+    clearInterval(session.heartbeat)
+    session = null
+  }
+  release()
+})

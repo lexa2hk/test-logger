@@ -2,10 +2,13 @@ import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { analyze, status } from './codex.js'
+import { recovery, lookup } from './recovery.js'
+import { desktop } from './remote.js'
 
 const files = new Map([
   ['/', 'text/html'], ['/style.css', 'text/css'], ['/app.js', 'text/javascript'],
-  ['/session.js', 'text/javascript'], ['/debug.js', 'text/javascript'], ['/mark.svg', 'image/svg+xml']
+  ['/session.js', 'text/javascript'], ['/debug.js', 'text/javascript'], ['/mark.svg', 'image/svg+xml'],
+  ['/controller.js', 'text/javascript'], ['/recovery.js', 'text/javascript']
 ])
 let busy = false
 const server = createServer(async (req, res) => {
@@ -24,7 +27,11 @@ const server = createServer(async (req, res) => {
       return send(200, await readFile(new URL('./public' + file, import.meta.url)), files.get(req.url))
     }
     if (req.method === 'GET' && req.url === '/status') return send(200, { status: await status() })
-    if (req.url !== '/frame' || req.method !== 'POST') return send(404, {})
+    if (req.method === 'POST' && req.url.startsWith('/remote/')) {
+      if (!req.headers.origin || req.headers['content-type'] !== 'application/json') return send(403,{})
+      return await desktop(req,send)
+    }
+    if (!['/frame','/resume','/recovery'].includes(req.url) || req.method !== 'POST') return send(404, {})
     if (!req.headers.origin || req.headers['content-type'] !== 'application/json') return send(403, {})
     const chunks = []
     let size = 0
@@ -33,31 +40,59 @@ const server = createServer(async (req, res) => {
       if (size > 8 * 1024 * 1024) return send(413, { error: 'Слишком большой кадр' })
       chunks.push(chunk)
     }
-    const { jpeg, known, detail, debug } = JSON.parse(Buffer.concat(chunks).toString())
+    const input = JSON.parse(Buffer.concat(chunks).toString())
+    if (req.url === '/recovery') return recovery(input,send)
+    const { known, detail, debug, id, number, frameId } = input
+    const entry = lookup(id)
+    if (id && (!entry || !Number.isSafeInteger(number))) return send(409,{error:'Сессия истекла'})
+    // A reload subscribes to the same job, even if it completed while offline.
+    if (entry?.job && entry.job.number === number) return subscribe(entry.job)
+    if (req.url === '/resume') return send(404,{})
+    if (entry?.job && number < entry.job.number) return send(409,{error:'Устаревший запрос'})
+    const jpeg = entry ? entry.frames.get(frameId)?.jpeg : input.jpeg
+    if (entry && !jpeg) return send(409,{error:'Кадр больше не доступен'})
     if (typeof jpeg !== 'string' || !jpeg.startsWith('/9j/') || !Array.isArray(known) ||
         JSON.stringify(known).length > 100000 || typeof detail !== 'boolean') return send(400, {})
     if (busy) return send(429, { error: 'Codex занят другим запросом' })
     busy = true
     const trace = debug === true ? {} : undefined
     const controller = new AbortController()
-    res.on('close', () => controller.abort())
+    const job = {number, controller, trace, listeners:new Set()}
+    if (entry) entry.job = job
+    else res.on('close', () => controller.abort())
+    function subscribe(task) {
+      const notify = () => {
+        if (res.destroyed || res.writableEnded) return
+        if (task.started && !res.headersSent && req.headers.accept === 'application/x-ndjson') {
+          res.writeHead(200, {
+            'Content-Type': 'application/x-ndjson; charset=utf-8',
+            'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
+          })
+          res.write(JSON.stringify({ stage:'started', trace:task.trace }) + '\n')
+        }
+        if (!task.result) return
+        const {code,data} = task.result
+        if (res.headersSent) res.end(JSON.stringify({...data, output:task.trace?.output}) + '\n')
+        else send(code, {...data, trace:task.trace})
+      }
+      task.listeners.add(notify)
+      res.once('close', () => task.listeners.delete(notify))
+      notify()
+    }
+    subscribe(job)
     const progress = () => {
-      if (controller.signal.aborted || req.headers.accept !== 'application/x-ndjson') return
-      res.writeHead(200, {
-        'Content-Type': 'application/x-ndjson; charset=utf-8',
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
-      })
-      res.write(JSON.stringify({ stage:'started', trace }) + '\n')
+      job.started = true
+      for (const notify of job.listeners) notify()
     }
     const complete = (code, data) => {
-      if (res.headersSent) return res.end(JSON.stringify({...data, output:trace?.output}) + '\n')
-      return send(code, {...data, trace})
+      job.result = {code,data}
+      for (const notify of job.listeners) notify()
     }
     try {
       const items = await analyze(Buffer.from(jpeg, 'base64'), known, detail, controller.signal, progress, trace)
       return complete(200, { items })
     } catch (e) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) return complete(409,{error:'Запрос отменён'})
       const error = e.code === 'ENOENT' ? 'Codex CLI не найден'
         : e.killed ? 'Codex не ответил за 90 секунд'
         : /usage limit|rate limit|quota/i.test(e.stderr) ? 'Исчерпан лимит Codex'

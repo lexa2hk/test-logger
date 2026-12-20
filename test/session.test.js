@@ -68,3 +68,37 @@ test('Manual capture promotes a waiting frame, bypasses history, and respects in
   q.finish(true)
   assert.equal(q.take().jpeg, 'B')
 })
+
+test('Mixed types preserve labels, numerical precision and complete explanations', () => {
+  const a = new Answers()
+  a.add([
+    item(1,'Выберите один','(Б)','single_choice'),
+    item(2,'Выберите несколько','[a]; c, a','multiple_choice'),
+    item(3,'Число','−0,050','numeric'),
+    item(4,'Объясните','Земля вращается.\nПоэтому освещение меняется.','extended'),
+    item(5,'Один верный флажок','2','multiple_choice'),
+    item(6,'Дробь','3 / 4','numeric'),
+    item(7,'Ноль','0','numeric'),
+    item(8,'Точное значение','12345678901234567890.00','numeric'),
+    item(9,'Стандартная запись','1.25e-3','numeric')
+  ])
+  assert.deepEqual(a.rows(), [
+    [1,'Б'],[2,'a, c'],[3,'-0,050'],[4,'Земля вращается. Поэтому освещение меняется.'],
+    [5,'2'],[6,'3/4'],[7,'0'],[8,'12345678901234567890.00'],[9,'1.25e-3']
+  ])
+})
+
+test('Invalid answers leave the question available for a later attempt', () => {
+  const a = new Answers()
+  a.add([
+    item(1,'One','a, b','single_choice'),
+    item(2,'Many','a, c because','multiple_choice'),
+    item(3,'Numeric','42 кг','numeric'),
+    item(4,'Fraction','2/0','numeric'),
+    item(5,'Number','2 + 2 = 4','numeric'),
+    item(6,'Text','  ','extended')
+  ])
+  assert.deepEqual(a.known(),[])
+  a.add([item(1,'One','a','single_choice'),item(3,'Numeric','42','numeric')])
+  assert.deepEqual(a.rows(),[[1,'a'],[3,'42']])
+})

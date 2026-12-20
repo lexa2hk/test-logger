@@ -42,7 +42,7 @@ try {
   await page.route('**/status', r=>r.fulfill({json:{status:'ready'}}))
   await page.route('**/frame', r=>{
     requests++
-    return r.fulfill({json:{items:[{question:'Столица Италии?',number:1,kind:'choice',answer:'b'}]}})
+    return r.fulfill({json:{items:[{question:'Столица Италии?',number:1,kind:'single_choice',answer:'b'}]}})
   })
   await page.goto(url)
   await page.selectOption('#source','card')

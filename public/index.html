@@ -23,10 +23,12 @@
   <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20"/></symbol>
   <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></symbol>
 </svg>
 <div id="setup">
   <header><nav>
     <div class="brand"><img src="/mark.svg" width="36" alt="">Test Logger</div>
+    <button class="phone-link" aria-label="Телефон" title="Пульт на телефоне"><svg><use href="#phone"/></svg><span>Телефон</span></button>
     <button id="status" title="Проверить подключение к Codex"><i></i><span>Проверяем Codex…</span></button>
     <button id="helpBtn" aria-label="Справка"><svg><use href="#help"/></svg></button>
   </nav></header>
@@ -71,7 +73,7 @@
           </div>
         </div>
         <fieldset>
-          <legend>Открытые ответы</legend>
+          <legend>Развёрнутые ответы</legend>
           <div class="segments">
             <label><input type="radio" name="detail" value="short" checked><svg><use href="#check"/></svg>Кратко</label>
             <label><input type="radio" name="detail" value="long"><svg><use href="#check"/></svg>Подробнее</label>
@@ -94,7 +96,9 @@
       <i></i><span id="activity"></span><svg><use href="#down"/></svg>
     </button>
     <span id="feedback" role="status"></span>
+    <button class="phone-link" aria-label="Телефон" title="Пульт на телефоне"><svg><use href="#phone"/></svg></button>
     <button id="debugToggle" aria-controls="debugPanel" aria-expanded="false" hidden>Журнал</button>
+    <button id="reconnect" hidden>Подключить камеру</button>
     <button id="recognize"><svg><use href="#scan"/></svg>Распознать</button>
     <button id="stop">Завершить</button>
     <button id="back" hidden>Новый тест</button>
@@ -139,10 +143,34 @@
       <details class="request"><summary>Текст запроса</summary><pre></pre></details>
       <details class="schema"><summary>Схема ответа</summary><pre></pre></details>
       <h4>Ответ Codex</h4>
+      <div class="question-types" hidden></div>
       <pre class="response"></pre>
     </div>
   </details>
 </template>
+<dialog id="remote" aria-labelledby="remoteTitle">
+  <form method="dialog"><button aria-label="Закрыть"><svg><use href="#close"/></svg></button></form>
+  <h2 id="remoteTitle">Пульт на телефоне</h2>
+  <div id="remoteOff">
+    <p>Подключите телефон к той же сети, что и компьютер. Выберите камеру на компьютере и оставьте эту вкладку открытой.</p>
+    <label id="networkLabel" hidden>Адрес компьютера<select id="network"></select></label>
+    <p>Используйте доверенную сеть. Команды и ответы передаются по HTTP без шифрования. Видео и журнал остаются на компьютере.</p>
+    <button id="enablePhone" class="remote-primary">Включить доступ</button>
+  </div>
+  <div id="remoteOn" hidden>
+    <p>Откройте в Safari на телефоне</p>
+    <strong id="phoneAddress"></strong>
+    <p id="pairInfo"></p>
+    <div id="pairCode" hidden></div>
+    <p id="pairHint" hidden>Сверьте код на телефоне. Пульт сможет читать ответы и управлять тестом. После остановки с телефона кнопка «Новый тест» снова включит выбранную камеру.</p>
+    <div class="pair-actions">
+      <button id="allowPhone" class="remote-primary" hidden>Разрешить</button>
+      <button id="denyPhone" hidden>Отклонить</button>
+    </div>
+    <button id="disablePhone">Выключить доступ</button>
+  </div>
+  <p id="remoteError" role="alert" hidden></p>
+</dialog>
 <dialog id="viewer" aria-labelledby="viewerTitle">
   <div class="viewer-bar">
     <strong id="viewerTitle"></strong><span id="viewerSize"></span>
@@ -163,8 +191,9 @@
   <h2>Как начать тест</h2>
   <ol>
     <li>Подключите карту захвата. Разрешите браузеру доступ к камерам и выберите карту в списке. Проверьте изображение.</li>
+    <li>Для управления с iPhone нажмите «Телефон» и включите доступ. Откройте показанный адрес в Safari, нажмите «Подключиться» и подтвердите совпадение кодов на компьютере.</li>
     <li>Для подключения Codex установите Codex CLI и выполните <code>codex login</code> в терминале. Нажмите на статус вверху для повторной проверки.</li>
-    <li>Настройте интервал от 1 до 120 секунд. Для вопросов с выбором выводятся только обозначения вариантов.</li>
+    <li>Настройте интервал от 1 до 120 секунд. Приложение само определяет тип каждого вопроса. Варианты выводятся одной буквой или списком через запятую, численный ответ — только числом. «Кратко» и «Подробнее» задают длину ответа для большого текстового поля.</li>
     <li>Нажмите «Начать тест». Оставьте вкладку открытой. Кадры анализируются по очереди, ответ может занять больше одного интервала.</li>
     <li>«Распознать» снимает кадр сразу. Нажмите на статус слева для просмотра очереди, времени и результатов запросов.</li>
     <li>Для просмотра всех запросов включите «Режим отладки» до старта. Журнал доступен и после завершения теста, пока не нажмёте «Новый тест» или не перезагрузите страницу.</li>

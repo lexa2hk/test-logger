@@ -12,13 +12,20 @@ try {
   const errors = []
   page.on('pageerror', e => errors.push(e))
   const requests = []
+  const uploads = new Map()
+  page.on('request', request=>{
+    if (request.url().endsWith('/recovery')) {
+      const {frame} = request.postDataJSON()
+      if (frame) uploads.set(frame.id,frame.jpeg)
+    }
+  })
   await page.route('**/status', route => route.fulfill({ json:{status:'ready'} }))
   await page.route('**/frame', async route => {
     const input = route.request().postDataJSON()
     requests.push(input)
-    const items = [{number:1,question:'One',kind:'choice',answer:requests.length === 1 ? 'a' : 'b'}]
+    const items = [{number:1,question:'One',kind:'single_choice',answer:requests.length === 1 ? 'a' : 'b'}]
     if (requests.length > 1) {
-      for (let i=2;i<=60;i++) items.push({number:i, question:'Q'+i,kind:'open',answer:i===3?'Авраам Линкольн':'b'})
+      for (let i=2;i<=60;i++) items.push({number:i, question:'Q'+i,kind:'extended',answer:i===3?'Авраам Линкольн':'b'})
     }
     await route.fulfill({ json:{items} })
   })
@@ -35,7 +42,7 @@ try {
   assert.ok(await page.locator('#liveVideo').evaluate(v=>!v.srcObject))
   assert.ok(await page.locator('#debugPanel').isHidden())
   assert.equal(await page.locator('.exchange').count(),0)
-  assert.ok(requests[0].jpeg.startsWith('/9j/'))
+  assert.ok(uploads.get(requests[0].frameId).startsWith('/9j/'))
   assert.deepEqual(requests[0].known,[])
   assert.deepEqual(requests[1].known,[1])
   assert.equal(await page.locator('#answers li').first().textContent(),'1.a')
@@ -70,12 +77,12 @@ try {
     if (attempts === 1) return route.fulfill({status:502,json:{error:'Нет связи с Codex'}})
     if (attempts === 9) await pause
     if (attempts >= 3) {
-      const output = JSON.stringify({items:[{number:1,question:'<img src=x>',kind:'choice',answer:'z'}]})
+      const output = JSON.stringify({items:[{number:1,question:'<img src=x>',kind:'single_choice',answer:'z'}]})
       const start = {stage:'started',trace:{prompt:'Задание ' + attempts, schema:{type:'object'}}}
       return route.fulfill({ contentType:'application/x-ndjson',
         body: JSON.stringify(start) + '\n' + JSON.stringify({items:JSON.parse(output).items, output}) + '\n' })
     }
-    await route.fulfill({json:{items:[{number:1,question:'One',kind:'choice',answer:'a'}]}})
+    await route.fulfill({json:{items:[{number:1,question:'One',kind:'single_choice',answer:'a'}]}})
   })
   await page.selectOption('#source',{index:1})
   await page.waitForSelector('#video:visible')
@@ -119,6 +126,7 @@ try {
   assert.equal(await page.locator('.exchange').count(),8)
   assert.equal(await page.locator('#history li').count(),6)
   assert.match(await page.locator('.response').first().textContent(),/<img src=x>/)
+  assert.equal(await page.locator('.question-types').first().textContent(),'№ 1 · Единственный выбор')
   assert.equal(await page.locator('.response img').count(),0)
   assert.equal(await page.textContent('#answers li'),'1.a')
   assert.ok(await page.locator('#debugPanel').isHidden())
@@ -143,7 +151,12 @@ try {
   const count = requests.length
   await page.click('#demoBtn')
   await page.waitForSelector('#answers li:nth-child(3)')
-  assert.match(await page.locator('#answers li').last().textContent(),/шестнадцатым/)
+  await page.waitForSelector('#answers li:nth-child(4)')
+  const demo = await page.locator('#answers li').allTextContents()
+  assert.equal(demo[0],'1.a')
+  assert.equal(demo[1],'2.b, d')
+  assert.match(demo[2],/шестнадцатым/)
+  assert.equal(demo[3],'4.-2,50')
   assert.equal(requests.length,count)
   assert.deepEqual(errors,[])
   const crossOrigin = await fetch(url+'/frame',{method:'POST',headers:{Origin:'https://example.org','Content-Type':'application/json'},body:'{}'})

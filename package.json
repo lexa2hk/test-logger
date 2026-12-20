@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "test:ui": "node test/browser.js && node test/preview.js"
+    "test:ui": "node test/browser.js && node test/preview.js && node test/reload.js",
+    "test:phone": "node test/phone.js"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1"
