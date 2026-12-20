@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test Logger</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.8 2.8 0 1 1 4.2 2.5q-1.5.8-1.5 2M12 17v.1"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5-3q1-.5 1 .5v9q0 1-1 .5l-5-3"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5m5 0A8 8 0 0 0 5 8M4 19v-5h5m-5 0a8 8 0 0 0 15 2"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.5q0-2 2-.8l12 7q2 1.3 0 2.6l-12 7q-2 1.2-2-.8z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="demo" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></symbol>
+</svg>
+<div id="setup">
+  <header><nav>
+    <div class="brand"><img src="/mark.svg" width="36" alt="">Test Logger</div>
+    <button id="status" title="Проверить подключение к Codex"><i></i><span>Проверяем Codex…</span></button>
+    <button id="helpBtn" aria-label="Справка"><svg><use href="#help"/></svg></button>
+  </nav></header>
+  <main>
+    <div class="heading">
+      <h1>Новый тест</h1>
+      <button id="demoBtn"><svg><use href="#demo"/></svg>Деморежим</button>
+    </div>
+    <div class="panel">
+      <section>
+        <div class="preview">
+          <canvas id="wave" width="1320" height="800"></canvas>
+          <video id="video" playsinline muted hidden></video>
+          <div class="guides"><i></i><i></i><i></i><i></i></div>
+          <button class="enlarge" id="expandSetup" aria-label="Увеличить превью камеры" hidden><svg><use href="#expand"/></svg>1:1</button>
+          <div id="placeholder">
+            <svg><use href="#camera"/></svg>
+            <strong>Нет сигнала</strong>
+            <span>Выберите источник видео</span>
+          </div>
+        </div>
+        <div class="caption"><svg><use href="#eye"/></svg>Предпросмотр<span id="resolution"></span><button hidden id="disconnect">Отключить</button></div>
+      </section>
+      <form id="settings">
+        <div>
+          <label for="source">Источник видео</label>
+          <div class="sourceRow">
+            <div class="field"><svg><use href="#camera"/></svg>
+              <select id="source"><option value="">Выбрать устройство</option></select>
+              <svg><use href="#down"/></svg>
+            </div>
+            <button type="button" class="field" id="reload" title="Обновить список устройств" aria-label="Обновить список устройств"><svg><use href="#refresh"/></svg></button>
+          </div>
+        </div>
+        <div>
+          <label for="interval">Интервал захвата</label>
+          <div class="field stepper">
+            <svg><use href="#clock"/></svg>
+            <input id="interval" type="number" min="1" max="120" required value="5" aria-label="Интервал в секундах"><span>сек.</span>
+            <button type="button" id="minus" aria-label="Уменьшить интервал">−</button>
+            <button type="button" id="plus" aria-label="Увеличить интервал">+</button>
+          </div>
+        </div>
+        <fieldset>
+          <legend>Открытые ответы</legend>
+          <div class="segments">
+            <label><input type="radio" name="detail" value="short" checked><svg><use href="#check"/></svg>Кратко</label>
+            <label><input type="radio" name="detail" value="long"><svg><use href="#check"/></svg>Подробнее</label>
+          </div>
+        </fieldset>
+        <label class="debug-option">
+          <input type="checkbox" id="debugMode" autocomplete="off">
+          <span>Режим отладки<small>Превью камеры и журнал запросов и ответов Codex</small></span>
+        </label>
+        <button id="start" type="submit"><svg><use href="#play"/></svg>Начать тест</button>
+      </form>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <div class="privacy"><svg><use href="#lock"/></svg>После старта новые кадры отправляются в Codex. Ответы видны до возврата в настройки.</div>
+  </main>
+</div>
+<section id="session" hidden>
+  <div id="bar">
+    <button id="details" aria-controls="report" aria-expanded="false" title="Статус запросов к Codex">
+      <i></i><span id="activity"></span><svg><use href="#down"/></svg>
+    </button>
+    <span id="feedback" role="status"></span>
+    <button id="debugToggle" aria-controls="debugPanel" aria-expanded="false" hidden>Журнал</button>
+    <button id="recognize"><svg><use href="#scan"/></svg>Распознать</button>
+    <button id="stop">Завершить</button>
+    <button id="back" hidden>Новый тест</button>
+    <button id="hide" title="Только ответы" aria-label="Скрыть панель"><svg><use href="#close"/></svg></button>
+  </div>
+  <aside id="debugPanel" aria-label="Журнал Codex" hidden>
+    <div class="debug-title">
+      <h3>Журнал Codex</h3><span id="debugCount">0</span>
+      <button id="debugClose" aria-label="Свернуть журнал"><svg><use href="#close"/></svg></button>
+    </div>
+    <details id="livePreview" open hidden>
+      <summary>Превью камеры <span id="liveResolution"></span></summary>
+      <div class="live-view">
+        <video id="liveVideo" aria-label="Прямой видеосигнал" muted autoplay playsinline></video>
+        <button class="enlarge" id="expandLive" aria-label="Увеличить превью камеры"><svg><use href="#expand"/></svg>1:1</button>
+      </div>
+    </details>
+    <div id="debugEntries"></div>
+  </aside>
+  <aside id="report" hidden aria-label="Статус распознавания">
+    <h3 id="reportTitle">Запросы к Codex</h3>
+    <p id="phase"></p>
+    <dl>
+      <div><dt>Запросов</dt><dd id="sent"></dd></div>
+      <div><dt>В очереди</dt><dd id="queued"></dd></div>
+      <div><dt>Ответов</dt><dd id="total"></dd></div>
+      <div><dt>Ошибок</dt><dd id="failed"></dd></div>
+    </dl>
+    <p id="sampling"></p>
+    <h4>Последние запросы</h4>
+    <ul id="history"></ul>
+  </aside>
+  <div id="message" role="status"></div>
+  <ol id="answers" aria-live="polite"></ol>
+</section>
+<template id="debugEntry">
+  <details class="exchange" open>
+    <summary><b></b><span></span><time></time></summary>
+    <div class="exchange-body">
+      <p class="exchange-status"></p>
+      <details class="attachment"><summary>Кадр захвата</summary><button class="expand-frame" aria-label="Открыть кадр в масштабе 1:1"><img alt="Кадр запроса"></button></details>
+      <details class="request"><summary>Текст запроса</summary><pre></pre></details>
+      <details class="schema"><summary>Схема ответа</summary><pre></pre></details>
+      <h4>Ответ Codex</h4>
+      <pre class="response"></pre>
+    </div>
+  </details>
+</template>
+<dialog id="viewer" aria-labelledby="viewerTitle">
+  <div class="viewer-bar">
+    <strong id="viewerTitle"></strong><span id="viewerSize"></span>
+    <div class="zoom" role="group" aria-label="Масштаб">
+      <button data-scale="0">Вписать</button>
+      <button data-scale="1">1:1</button>
+      <button data-scale="2">2×</button>
+    </div>
+    <button id="closeViewer" aria-label="Закрыть просмотр"><svg><use href="#close"/></svg></button>
+  </div>
+  <div id="viewport" tabindex="0" aria-label="Перемещайте изображение мышью или стрелками">
+    <video id="viewerVideo" autoplay playsinline muted hidden></video>
+    <img id="viewerImage" alt="Отправленный кадр" draggable="false" hidden>
+  </div>
+</dialog>
+<dialog id="info">
+  <form method="dialog"><button aria-label="Закрыть"><svg><use href="#close"/></svg></button></form>
+  <h2>Как начать тест</h2>
+  <ol>
+    <li>Подключите карту захвата. Разрешите браузеру доступ к камерам и выберите карту в списке. Проверьте изображение.</li>
+    <li>Для подключения Codex установите Codex CLI и выполните <code>codex login</code> в терминале. Нажмите на статус вверху для повторной проверки.</li>
+    <li>Настройте интервал от 1 до 120 секунд. Для вопросов с выбором выводятся только обозначения вариантов.</li>
+    <li>Нажмите «Начать тест». Оставьте вкладку открытой. Кадры анализируются по очереди, ответ может занять больше одного интервала.</li>
+    <li>«Распознать» снимает кадр сразу. Нажмите на статус слева для просмотра очереди, времени и результатов запросов.</li>
+    <li>Для просмотра всех запросов включите «Режим отладки» до старта. Журнал доступен и после завершения теста, пока не нажмёте «Новый тест» или не перезагрузите страницу.</li>
+    <li>Крестик скрывает панель. Вернуть её можно касанием экрана или перемещением указателя к верхнему краю. Нажмите «Завершить» или Esc, чтобы остановить тест.</li>
+  </ol>
+  <p>Деморежим показывает пример списка без камеры и запросов в Codex. Ответы модели могут содержать ошибки.</p>
+</dialog>
+</body>
+</html>
